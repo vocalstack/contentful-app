@@ -44,6 +44,8 @@ jobs:
           npm run typecheck
           npm test
           npm run build
+          npx playwright install --with-deps chromium
+          E2E_SKIP_BUILD=1 e2e/run.sh
       - name: the committed build/ is what the source builds
         run: |
           if [ -n "$(git status --porcelain -- build)" ]; then

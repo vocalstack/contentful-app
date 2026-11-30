@@ -1,6 +1,8 @@
 /**
- * The handful of VocalStack API calls the plugin needs, on plain fetch (the
- * SDK is not on npm yet). Contract: https://api.vocalstack.com/v1/openapi.json
+ * The app's own shapes of what VocalStack answers, and its one error type. The calls
+ * themselves are made by the App Function through the VocalStack JS SDK
+ * (functions/client.ts); nothing here talks to the API, so the frontend can import it.
+ * Contract: https://api.vocalstack.com/v1/openapi.json
  */
 
 export const DEFAULT_API_URL = 'https://api.vocalstack.com'
@@ -45,62 +47,6 @@ export class VocalStackAPIError extends Error {
     super(message)
     this.code = code
     this.status = status
-  }
-}
-
-export class VocalStackAPI {
-  constructor(
-    private apiKey: string,
-    private baseURL = DEFAULT_API_URL,
-  ) {}
-
-  private async request<T>(method: string, path: string, body?: BodyInit | object, headers: Record<string, string> = {}): Promise<T> {
-    const init: RequestInit = { headers: { accept: 'application/json', authorization: `Bearer ${this.apiKey}`, ...headers }, method }
-    if (body instanceof FormData) init.body = body
-    else if (body !== undefined) {
-      init.body = JSON.stringify(body)
-      ;(init.headers as Record<string, string>)['content-type'] = 'application/json'
-    }
-    const res = await fetch(`${this.baseURL}${path}`, init)
-    const data = await res.json().catch(() => undefined)
-    if (!res.ok) {
-      const err = (data?.error ?? data) as { code?: string; message?: string } | undefined
-      throw new VocalStackAPIError(res.status, err?.code ?? 'http_error', err?.message ?? `VocalStack answered ${res.status}`)
-    }
-    return data as T
-  }
-
-  me() {
-    return this.request<Record<string, unknown>>('GET', '/v1/me')
-  }
-
-  transcribeURL(url: string, opts: { idempotencyKey: string; name: string; spokenLanguage?: string }) {
-    return this.request<Transcription>(
-      'POST',
-      '/v1/transcriptions',
-      { name: opts.name, settings: opts.spokenLanguage ? { spokenLanguage: opts.spokenLanguage } : undefined, url },
-      { 'idempotency-key': opts.idempotencyKey },
-    )
-  }
-
-  transcribeFile(file: Blob, fileName: string, opts: { idempotencyKey: string; name: string; spokenLanguage?: string }) {
-    const form = new FormData()
-    form.append('options', JSON.stringify({ name: opts.name, settings: opts.spokenLanguage ? { spokenLanguage: opts.spokenLanguage } : undefined }))
-    form.append('file', file, fileName)
-    return this.request<Transcription>('POST', '/v1/transcriptions', form, { 'idempotency-key': opts.idempotencyKey })
-  }
-
-  job(transcriptionId: string) {
-    return this.request<Job>('GET', `/v1/transcriptions/${encodeURIComponent(transcriptionId)}/job`)
-  }
-
-  /** Stop a job before it is done. Its job ends `stopped`; what was transcribed so far stays in VocalStack. */
-  stop(transcriptionId: string, reason?: string) {
-    return this.request<unknown>('POST', `/v1/transcriptions/${encodeURIComponent(transcriptionId)}/stop`, { reason: reason ?? null })
-  }
-
-  transcript(transcriptionId: string) {
-    return this.request<Transcript>('GET', `/v1/transcriptions/${encodeURIComponent(transcriptionId)}/transcript`)
   }
 }
 

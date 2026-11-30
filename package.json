@@ -1,6 +1,6 @@
 {
   "name": "@vocalstack/contentful",
-  "version": "0.3.1",
+  "version": "0.4.0-beta.1",
   "private": true,
   "description": "VocalStack for Contentful: a Transcribe button on every entry with audio, its VocalStack calls in an App Function.",
   "license": "MIT",
@@ -25,23 +25,24 @@
     "node": ">=20"
   },
   "dependencies": {
-    "@contentful/app-sdk": "^4.74.0",
-    "@contentful/f36-components": "^6.27.1",
-    "@contentful/f36-icons": "^6.27.1",
+    "@contentful/app-sdk": "^5.2.0",
+    "@contentful/f36-components": "^6.36.0",
+    "@contentful/f36-icons": "^6.36.0",
     "@contentful/f36-tokens": "^6.3.1",
-    "@contentful/react-apps-toolkit": "^2.0.1",
-    "react": "^19.2.4",
-    "react-dom": "^19.2.4"
+    "@contentful/react-apps-toolkit": "^3.0.1",
+    "@vocalstack/js-sdk": "2.3.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
   },
   "devDependencies": {
-    "@contentful/app-scripts": "^4.1.14",
+    "@contentful/app-scripts": "^4.1.16",
     "@contentful/node-apps-toolkit": "^4.1.0",
-    "@types/react": "^19.2.0",
-    "@types/react-dom": "^19.2.0",
-    "@vitejs/plugin-react": "^6.1.2",
-    "playwright": "1.64.1",
-    "typescript": "^5.9.3",
-    "vite": "^8.3.5",
-    "vitest": "^4.1.12"
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.0",
+    "playwright": "1.65.1",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.0",
+    "vitest": "^5.1.2"
   }
 }

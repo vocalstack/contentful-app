@@ -1,0 +1,93 @@
+# Checks every push to main and every pull request: types, unit tests, and the browser
+# test (e2e/run.sh) of the built app and its function in a stand-in for Contentful.
+#
+# `e2e` runs it against the fake VocalStack (e2e/fake-vocalstack.mjs): no key, no cost.
+# `e2e-real` runs the same script against api.vocalstack.com, on main and manual runs
+# only, when this repository has the secret VOCALSTACK_API_KEY (a key with Read and
+# Write; each run makes three short transcriptions on its workspace). Without the secret
+# it is skipped.
+
+name: test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - name: Chromium
+        run: npx playwright install --with-deps chromium
+      - name: e2e against the fake VocalStack
+        run: e2e/run.sh
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: e2e-results
+          path: e2e/results
+          if-no-files-found: ignore
+          retention-days: 7
+
+  e2e-real:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    concurrency:
+      group: test-e2e-real
+      cancel-in-progress: false
+    steps:
+      - name: is there a key
+        id: key
+        env:
+          VOCALSTACK_API_KEY: ${{ secrets.VOCALSTACK_API_KEY }}
+        run: |
+          if [ -n "$VOCALSTACK_API_KEY" ]; then
+            echo "set=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::No VOCALSTACK_API_KEY secret: the test against the real VocalStack is skipped"
+          fi
+      - uses: actions/checkout@v4
+        if: steps.key.outputs.set == 'true'
+      - uses: actions/setup-node@v4
+        if: steps.key.outputs.set == 'true'
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+        if: steps.key.outputs.set == 'true'
+      - name: Chromium
+        if: steps.key.outputs.set == 'true'
+        run: npx playwright install --with-deps chromium
+      - name: a short recording of speech
+        if: steps.key.outputs.set == 'true'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq espeak-ng ffmpeg
+          espeak-ng -v en-us -s 140 -w "$RUNNER_TEMP/speech.wav" "Welcome back to the show, this is episode forty two. Today we are talking about how a newsroom puts its interviews into words. Most recordings sit in a folder until somebody needs a single quote from the middle."
+          ffmpeg -loglevel error -i "$RUNNER_TEMP/speech.wav" -ac 1 -ar 44100 -b:a 96k "$RUNNER_TEMP/speech.mp3"
+      # No artifact here: nothing a run that holds the key wrote is published.
+      - name: e2e against api.vocalstack.com
+        if: steps.key.outputs.set == 'true'
+        env:
+          VOCALSTACK_API_KEY: ${{ secrets.VOCALSTACK_API_KEY }}
+          VOCALSTACK_API_URL: https://api.vocalstack.com
+        run: E2E_AUDIO="$RUNNER_TEMP/speech.mp3" E2E_SHOTS="$RUNNER_TEMP/shots" e2e/run.sh

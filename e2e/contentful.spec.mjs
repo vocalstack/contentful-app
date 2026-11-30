@@ -1,8 +1,9 @@
 // End to end in a real browser: the built app in the fake Contentful (e2e/server.mjs),
-// its function against a real VocalStack. Run through e2e/run.sh.
+// its function against a real VocalStack, or the fake one (e2e/fake-vocalstack.mjs)
+// that e2e/run.sh starts when there is no key. Run through e2e/run.sh.
 //
-//   VOCALSTACK_API_KEY   a key with read + write (required)
-//   VOCALSTACK_API_URL   default http://127.0.0.1:8090
+//   VOCALSTACK_API_KEY   a key with read + write (run.sh sets the fake's when there is none)
+//   VOCALSTACK_API_URL   default http://127.0.0.1:8090 (run.sh sets the fake's address)
 //   E2E_CHROMIUM         a Chromium binary (default: Playwright's own)
 //   E2E_SHOTS            where screenshots go (default e2e/results/shots)
 

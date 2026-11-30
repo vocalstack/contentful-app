@@ -3,13 +3,14 @@ import type { FunctionEventHandler, FunctionTypeEnum } from '@contentful/node-ap
 import type { AppInstallationParameters } from '../src/types.js'
 
 import { type ActionError, type ActionParams, type CompactTranscript, LIVE_SENTENCES } from '../src/actions.js'
-import { type Transcript, accountLabel, DEFAULT_API_URL, VocalStackAPI, VocalStackAPIError } from '../src/api.js'
+import { type Transcript, accountLabel, DEFAULT_API_URL, VocalStackAPIError } from '../src/api.js'
 import { readWorkspace } from '../src/workspace.js'
+import { redeemCode, VocalStackAPI } from './client.js'
 
 /**
- * Every VocalStack call the app makes, server-side on Contentful. The API key is the
- * `apiKey` installation parameter, of type Secret: Contentful hands its raw value to
- * Functions only, and the frontend never sees it.
+ * Every VocalStack call the app makes, server-side on Contentful, through the VocalStack
+ * JS SDK (client.ts). The API key is the `apiKey` installation parameter, of type Secret:
+ * Contentful hands its raw value to Functions only, and the frontend never sees it.
  */
 
 const refused = (status: number, code: string, message: string): ActionError => ({ error: { code, message, status } })
@@ -61,14 +62,7 @@ export async function run(params: ActionParams, install: AppInstallationParamete
   const apiURL = (install.apiURL || DEFAULT_API_URL).replace(/\/+$/, '')
   try {
     if (params.op === 'connect') {
-      // No Origin and no Sec-Fetch-Site from here: the token endpoint answers servers only.
-      const res = await fetch(`${apiURL}/v1/connect/token`, {
-        body: new URLSearchParams({ code: params.code ?? '', code_verifier: params.codeVerifier ?? '', grant_type: 'authorization_code', redirect_uri: params.redirectUri ?? '' }),
-        headers: { accept: 'application/json', 'content-type': 'application/x-www-form-urlencoded' },
-        method: 'POST',
-      })
-      const token = (await res.json().catch(() => ({}))) as { access_token?: string; account?: { name?: string }; error?: string; error_description?: string; workspace?: unknown }
-      if (!res.ok || !token.access_token) return refused(res.status, token.error ?? 'invalid_grant', `VocalStack did not issue a key: ${token.error_description ?? res.status}`)
+      const token = await redeemCode(apiURL, { code: params.code ?? '', codeVerifier: params.codeVerifier ?? '', redirectUri: params.redirectUri ?? '' })
       // The workspace picked on the consent screen; an older API leaves it out.
       const workspace = readWorkspace(token.workspace)
       return { account: workspace?.name ?? token.account?.name, apiKey: token.access_token, ...(workspace ? { workspace } : {}) }

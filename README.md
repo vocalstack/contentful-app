@@ -28,7 +28,7 @@ A custom app ([App Framework](https://www.contentful.com/developers/docs/extensi
 
 For development, `npm start` serves the frontend on `http://localhost:5173`; set that as the Frontend URL and open the app from a space it is installed in. The app actions still run the uploaded function.
 
-Tests: `npm test` (unit), and `VOCALSTACK_API_KEY=vs_key_… npm run e2e`, which runs the built app and function in a real browser inside a local stand-in for Contentful, against a real VocalStack, with no Contentful account (see [e2e/README.md](e2e/README.md)).
+Tests: `npm test` (unit), and `npm run e2e`, which runs the built app and function in a real browser inside a local stand-in for Contentful, with no Contentful account: against a fake VocalStack, or with `VOCALSTACK_API_KEY=vs_key_…` against a real one (see [e2e/README.md](e2e/README.md)). GitHub runs the first on every push and pull request, and the second on main when the repository has the key as a secret (`.github/workflows/test.yml`). The function makes its VocalStack calls through the VocalStack SDK (`@vocalstack/js-sdk`, `functions/client.ts`).
 
 ## What it adds
 

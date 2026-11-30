@@ -2,27 +2,35 @@
 
 The built app (`build/`) runs in a real Chromium inside a stand-in for the Contentful
 web app, and its App Function (`build/functions/vocalstack.js`, the bundle that
-`npm run upload` ships) runs in a local Node process against a real VocalStack. Nothing
-about the app is mocked: it talks to the host through the App SDK's own postMessage
-channel, as it does in Contentful.
+`npm run upload` ships) runs in a local Node process against VocalStack: a fake one, or
+a real one when there is a key. Nothing about the app is mocked: it talks to the host
+through the App SDK's own postMessage channel, as it does in Contentful, and its
+function calls VocalStack over HTTP through the VocalStack SDK, as it does there.
 
 ```sh
-VOCALSTACK_API_KEY=vs_key_… e2e/run.sh
+e2e/run.sh                              # the fake VocalStack: no key, no cost
+VOCALSTACK_API_KEY=vs_key_… e2e/run.sh  # a real VocalStack
 ```
 
-It builds the app, starts the fake Contentful, runs `contentful.spec.mjs`, and stops the
-servers. Screenshots go to `e2e/results/shots/` (or `E2E_SHOTS`), and a summary with the
-transcript to `e2e/results/summary.json`.
+It builds the app, starts the fake Contentful (and the fake VocalStack when there is no
+key), runs `contentful.spec.mjs`, and stops the servers. Screenshots go to
+`e2e/results/shots/` (or `E2E_SHOTS`), a summary with the transcript to
+`e2e/results/summary.json`, and the servers' logs beside it. The same steps and checks
+run both ways. On GitHub (`.github/workflows/test.yml`) the fake run checks every push
+and pull request, the real one runs on main when the repository has a
+`VOCALSTACK_API_KEY` secret, and a release (`release.yml`) runs the fake one first.
 
 | Variable | Default | |
 | --- | --- | --- |
-| `VOCALSTACK_API_KEY` | required | A key with Read and Write. Each run starts three transcriptions. |
-| `VOCALSTACK_API_URL` | `http://127.0.0.1:8090` | Set on the configuration screen's Advanced → API URL, as an editor would. |
-| `E2E_AUDIO` | `e2e/fixtures/episode-042.mp3` | A short mp3 of speech (git-ignored; bring your own). |
+| `VOCALSTACK_API_KEY` | none: the fake VocalStack | A key with Read and Write. Each run starts three transcriptions. |
+| `VOCALSTACK_API_URL` | `http://127.0.0.1:8090` | With a key. Set on the configuration screen's Advanced → API URL, as an editor would. |
+| `E2E_AUDIO` | `e2e/fixtures/episode-042.mp3` | A short mp3 of speech (git-ignored; bring your own). Without a key: a second of silence made by the run. |
 | `E2E_CHROMIUM` | Playwright's Chromium | Path to a Chromium binary. |
 | `E2E_SKIP_BUILD` | | `1` to test `build/` as it is. |
 | `E2E_ECHO` | `1` | `0`: `valueChanged` goes only to the other frames, not back to the one that called `setValue`. |
 | `E2E_HOST_PORT`, `E2E_APP_PORT`, `E2E_ASSET_PORT` | 5180, 5181, 5182 | |
+| `E2E_VOCALSTACK_PORT` | 5183 | The fake VocalStack's. |
+| `E2E_FAKE_JOB_READS` | 8 | How many reads of its job a fake job takes to be done (the editor reads every 3 s). |
 
 ## What runs where
 
@@ -40,6 +48,13 @@ transcript to `e2e/results/summary.json`.
   `callAppMethod`, the configuration's `appHook` stages behind its Install/Save button,
   `notify` as toasts, and `openDialog('confirm')` as a real dialog. Whatever else the app
   asks is listed under "Not faked", and the test fails on it.
+- `fake-vocalstack.mjs` (5183, only without a key): the five operations the function and
+  the test call (`GET /v1/me`, `POST /v1/transcriptions`, and a transcription's `job`,
+  `transcript` and `stop`), answering in the shapes of VocalStack's API contract, errors
+  included, refusing any other key, and redeeming no connect code. It hears nothing: every upload gets the same
+  five sentences. A job moves one step each time it is read (queued, transcribing with
+  rising progress and the sentences so far, done), stops when asked, and refuses a stop
+  once it is over.
 - The entry editor shows the Transcript field and the sidebar only where the saved
   `targetState` puts them, and reads the Secret `apiKey` as `••••••••`; saving that value
   back keeps the stored key.
@@ -64,6 +79,12 @@ not set, so a deployed function still accepts `ctfassets.net` URLs only.
 7. Stop elsewhere: a third run stopped through the API directly; the field goes back.
 8. No unanswered SDK calls, no key in any action call or in the web app's state, no
    page errors.
+
+## Not covered by the fake VocalStack
+
+What VocalStack itself does: reading the audio, real timings and progress, credit,
+limits, and whether the contract the fake was written from is what the API answers
+today. The run with a key covers those.
 
 ## Not covered (needs a real space)
 
