@@ -7,6 +7,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 
 import type { AppInstallationParameters, AppInstanceParameters, TranscriptSentence } from '../types.js'
 
+import { Details } from '../components/Details.js'
 import { TranscribeControls } from '../components/TranscribeControls.js'
 import { useTranscription } from '../components/useTranscription.js'
 import { paragraphs, transcriptText } from '../text.js'
@@ -126,6 +127,7 @@ const Field = () => {
       ) : (
         <Text fontColor="gray600">No transcript yet. Transcribe the audio, or write one yourself.</Text>
       )}
+      <Details state={state} />
     </Box>
   )
 }

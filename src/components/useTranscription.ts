@@ -6,9 +6,12 @@ import type { AppInstallationParameters, JobProgress, VocalStackFieldData } from
 
 import { appActionBackend } from '../backend.js'
 import { type FieldDef, type AssetLike, findAudio } from '../audio.js'
-import { type FieldTarget, type Outcome, checkJob, describeError, startTranscription, stopTranscription } from '../transcription.js'
+import { collectDetails, sendsDetails } from '../metadata.js'
+import { type FieldTarget, type Outcome, checkJob, describeError, startTranscription, stopTranscription, syncDetails } from '../transcription.js'
 
 const POLL_MS = 3000
+/** How long the entry stays unchanged before its metadata and tags go to VocalStack. */
+const DETAILS_DELAY_MS = 1500
 
 type EditorSDK = FieldAppSDK<AppInstallationParameters> | SidebarAppSDK<AppInstallationParameters>
 
@@ -144,6 +147,60 @@ export function useTranscription(sdk: EditorSDK, args: { audioField?: string; fi
     return () => ac.abort()
   }, [api, channelName, notify, transcriptionId, target])
 
+  // The entry's metadata and tags, as the configuration maps them, sent again whenever they change.
+  const setting = params.contentTypes?.[sdk.ids.contentType]
+  const tagNames = useRef(new Map<string, string>())
+  const collect = useCallback(async () => {
+    if (!sendsDetails(setting)) return undefined
+    let tags: string[] = []
+    if (setting!.entryTags) {
+      const ids = (sdk.entry.getMetadata()?.tags ?? []).map((t) => t.sys.id)
+      tags = await Promise.all(
+        ids.map(async (tagId) => {
+          if (!tagNames.current.has(tagId)) {
+            const name = await sdk.cma.tag.get({ tagId }).then((t) => t.name, () => tagId)
+            tagNames.current.set(tagId, name)
+          }
+          return tagNames.current.get(tagId)!
+        }),
+      )
+    }
+    return collectDetails(setting!, (id) => sdk.entry.fields[id]?.getValue(fieldLocale(sdk, id, locale)), { id: sdk.ids.entry, tags })
+  }, [locale, sdk, setting])
+  const [detailsError, setDetailsError] = useState<string>()
+  const knownTranscription = value?.transcriptionId ?? undefined
+  useEffect(() => {
+    if (!knownTranscription || !api || !target || !sendsDetails(setting)) return
+    const ac = new AbortController()
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const send = () =>
+      exclusive(`${channelName}:details`, ac.signal, async () => {
+        try {
+          const details = await collect()
+          if (details && !ac.signal.aborted) await syncDetails(api, target, details)
+          setDetailsError(undefined)
+        } catch (err) {
+          setDetailsError(describeError(err).message)
+        }
+      })
+    const schedule = () => {
+      clearTimeout(timer)
+      timer = setTimeout(() => void send(), DETAILS_DELAY_MS)
+    }
+    const mapped = [...Object.values(setting!.metadata ?? {}), ...(setting!.tagsField ? [setting!.tagsField] : [])]
+    const offs = [
+      sdk.entry.onSysChanged(schedule),
+      ...(setting!.entryTags ? [sdk.entry.onMetadataChanged(schedule)] : []),
+      ...[...new Set(mapped)].map((id) => sdk.entry.fields[id]?.onValueChanged(fieldLocale(sdk, id, locale), schedule)).filter((off): off is () => void => Boolean(off)),
+    ]
+    schedule()
+    return () => {
+      clearTimeout(timer)
+      ac.abort()
+      offs.forEach((off) => off())
+    }
+  }, [api, channelName, collect, knownTranscription, locale, sdk, setting, target])
+
   const transcribe = useCallback(async () => {
     if (!api || !target || !fieldId) return
     setError(undefined)
@@ -162,7 +219,9 @@ export function useTranscription(sdk: EditorSDK, args: { audioField?: string; fi
       if ('error' in audio) throw new Error(audio.error)
       const display = contentType.displayField ? sdk.entry.fields[contentType.displayField]?.getValue(fieldLocale(sdk, contentType.displayField, locale)) : undefined
       const name = (typeof display === 'string' && display.trim()) || audio.title || audio.fileName
+      const details = await collect()
       await startTranscription(api, target, {
+        ...(details ? { details } : {}),
         idempotencyKey: `${sdk.ids.entry}:${crypto.randomUUID()}`,
         name: name.slice(0, 200),
         url: audio.url,
@@ -172,7 +231,7 @@ export function useTranscription(sdk: EditorSDK, args: { audioField?: string; fi
     } finally {
       setStarting(false)
     }
-  }, [api, args.audioField, fieldId, locale, sdk, target])
+  }, [api, args.audioField, collect, fieldId, locale, sdk, target])
 
   const stop = useCallback(async () => {
     if (!api || !target) return
@@ -207,6 +266,7 @@ export function useTranscription(sdk: EditorSDK, args: { audioField?: string; fi
     busy,
     clear,
     connected: Boolean(api),
+    detailsError,
     disabled,
     editText,
     error: error ?? (value?.status === 'failed' ? (value.error ?? undefined) : undefined),

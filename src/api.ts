@@ -5,6 +5,8 @@
  * Contract: https://api.vocalstack.com/v1/openapi.json
  */
 
+import type { TranscriptionMetadata } from './metadata.js'
+
 export const DEFAULT_API_URL = 'https://api.vocalstack.com'
 export const DEFAULT_DASHBOARD_URL = 'https://app.vocalstack.com'
 
@@ -23,7 +25,9 @@ export type Job = {
 export type Transcription = {
   id: string
   job?: Job | null
+  metadata?: TranscriptionMetadata
   name: string
+  tags?: { color?: string; id: string; name: string }[]
 }
 
 export type Transcript = {

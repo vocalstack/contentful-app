@@ -3,7 +3,7 @@
     {
       "id": "vocalstack",
       "name": "VocalStack",
-      "description": "Every VocalStack call: transcribe, job status, stop, and one-click connect. Holds the API key.",
+      "description": "Every VocalStack call: transcribe, job status, stop, metadata and tags, and one-click connect. Holds the API key.",
       "path": "functions/vocalstack.js",
       "entryFile": "./functions/vocalstack.ts",
       "allowNetworks": ["api.vocalstack.com"],
@@ -22,7 +22,9 @@
         { "id": "op", "name": "Operation", "type": "Enum", "options": ["transcribe"], "required": true },
         { "id": "url", "name": "Asset file URL", "type": "Symbol", "required": true },
         { "id": "name", "name": "Transcription name", "type": "Symbol", "required": true },
-        { "id": "idempotencyKey", "name": "Idempotency key", "type": "Symbol", "required": true }
+        { "id": "idempotencyKey", "name": "Idempotency key", "type": "Symbol", "required": true },
+        { "id": "details", "name": "Metadata and tags (JSON)", "type": "Symbol", "required": false },
+        { "id": "replaces", "name": "Earlier transcription id", "type": "Symbol", "required": false }
       ]
     },
     {
@@ -47,6 +49,19 @@
       "parameters": [
         { "id": "op", "name": "Operation", "type": "Enum", "options": ["stop"], "required": true },
         { "id": "transcriptionId", "name": "Transcription id", "type": "Symbol", "required": true }
+      ]
+    },
+    {
+      "id": "vocalstackDetails",
+      "name": "VocalStack: metadata and tags",
+      "description": "Send an entry's metadata and tags to its transcription.",
+      "type": "function-invocation",
+      "functionId": "vocalstack",
+      "category": "Custom",
+      "parameters": [
+        { "id": "op", "name": "Operation", "type": "Enum", "options": ["details"], "required": true },
+        { "id": "transcriptionId", "name": "Transcription id", "type": "Symbol", "required": true },
+        { "id": "details", "name": "Metadata and tags (JSON)", "type": "Symbol", "required": true }
       ]
     },
     {

@@ -1,6 +1,6 @@
 import type { BaseAppSDK } from '@contentful/app-sdk'
 
-import type { ActionError, ActionParams, CheckResult, ConnectResult, StatusResult, StopResult, TranscribeResult } from './actions.js'
+import type { ActionError, ActionParams, CheckResult, ConnectResult, Details, DetailsResult, StatusResult, StopResult, TranscribeResult } from './actions.js'
 
 import { ACTION_IDS } from './actions.js'
 import { VocalStackAPIError } from './api.js'
@@ -9,9 +9,10 @@ import { VocalStackAPIError } from './api.js'
 export type Backend = {
   check: () => Promise<CheckResult>
   connect: (args: { code: string; codeVerifier: string; redirectUri: string }) => Promise<ConnectResult>
+  details: (transcriptionId: string, details: Details) => Promise<DetailsResult>
   status: (transcriptionId: string) => Promise<StatusResult>
   stop: (transcriptionId: string) => Promise<StopResult>
-  transcribe: (args: { idempotencyKey: string; name: string; url: string }) => Promise<TranscribeResult>
+  transcribe: (args: { details?: Details; idempotencyKey: string; name: string; replaces?: string; url: string }) => Promise<TranscribeResult>
 }
 
 /** The app action itself failed (not deployed, timed out, the function threw): worth retrying. */
@@ -40,8 +41,9 @@ export function appActionBackend(sdk: Pick<BaseAppSDK, 'cma'> & { ids: { app?: s
   return {
     check: () => call('status', {}),
     connect: (args) => call('connect', args),
+    details: (transcriptionId, details) => call('details', { details: JSON.stringify(details), transcriptionId }),
     status: (transcriptionId) => call('status', { transcriptionId }),
     stop: (transcriptionId) => call('stop', { transcriptionId }),
-    transcribe: (args) => call('transcribe', args),
+    transcribe: ({ details, ...args }) => call('transcribe', details ? { ...args, details: JSON.stringify(details) } : args),
   }
 }

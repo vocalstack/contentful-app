@@ -1,9 +1,22 @@
+import type { TranscriptionMetadata } from './metadata.js'
+
 /** Where the app looks for a content type's audio and writes its transcript. */
 export type ContentTypeSetting = {
   /** The JSON Object field that holds the transcript (the field editor is this app). */
   transcriptField: string
   /** The Media field with the audio. Left out: the first Media field linking an `audio/*` asset. */
   audioField?: string
+  /**
+   * VocalStack metadata from the entry: metadata key (`externalId`, `recordedAt`, …, or
+   * `custom.<key>` for the workspace's own fields) → the id of the entry field it comes from.
+   */
+  metadata?: Record<string, string>
+  /** The entry's own id as `externalId` when no field is mapped to it. Default true. */
+  externalIdFromEntry?: boolean
+  /** A Short text field (comma separated) or a list of them whose values become VocalStack tags. */
+  tagsField?: string
+  /** The entry's Contentful tags become VocalStack tags too, by name. */
+  entryTags?: boolean
 }
 
 /** The VocalStack workspace the key belongs to, as kept in the installation parameters. */
@@ -54,12 +67,25 @@ export type SavedSentence = {
   text: string
 }
 
+/** What the app last sent VocalStack from the entry's mapped fields. */
+export type DetailsSent = {
+  /** A fingerprint of the metadata and tags sent (`detailsHash`). */
+  hash: string
+  /** The tag names it sent: only these are taken off again when the entry drops them. */
+  tags: string[]
+}
+
 /** The Transcript field's JSON value, as the Content Delivery API and GraphQL return it. */
 export type VocalStackFieldData = {
+  detailsSent?: DetailsSent | null
   error?: null | string
   language?: null | string
+  /** The transcription's metadata as VocalStack answered after the last send. */
+  metadata?: null | TranscriptionMetadata
   sentences?: null | SavedSentence[]
   status?: null | TranscriptStatus
+  /** The transcription's tags in VocalStack, by name, after the last send. */
+  tags?: null | string[]
   transcript?: null | string
   transcriptionId?: null | string
   transcribedAt?: null | string

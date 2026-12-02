@@ -22,7 +22,7 @@ A custom app ([App Framework](https://www.contentful.com/developers/docs/extensi
    npm install && npm run build && npm run deploy
    ```
 
-   `npm run deploy` is `npm run upload` (the frontend and the `vocalstack` function from `contentful-app-manifest.json`, which may call only `api.vocalstack.com`) followed by `npm run upsert-actions` (the four app actions `vocalstackTranscribe`, `vocalstackStatus`, `vocalstackStop` and `vocalstackConnect`, all invoking that function). Both ask for the organization, the app and a management token; `upload-ci` and `upsert-actions-ci` take them from `CONTENTFUL_ORG_ID`, `CONTENTFUL_APP_DEF_ID` and `CONTENTFUL_ACCESS_TOKEN`. Without building, `npm run deploy` uploads the committed `build/`.
+   `npm run deploy` is `npm run upload` (the frontend and the `vocalstack` function from `contentful-app-manifest.json`, which may call only `api.vocalstack.com`) followed by `npm run upsert-actions` (the five app actions `vocalstackTranscribe`, `vocalstackStatus`, `vocalstackStop`, `vocalstackDetails` and `vocalstackConnect`, all invoking that function; an app upgraded from 0.4 needs this run again for `vocalstackDetails` and the transcribe action's new parameters). Both ask for the organization, the app and a management token; `upload-ci` and `upsert-actions-ci` take them from `CONTENTFUL_ORG_ID`, `CONTENTFUL_APP_DEF_ID` and `CONTENTFUL_ACCESS_TOKEN`. Without building, `npm run deploy` uploads the committed `build/`.
 3. **Add a Transcript field** to each content type with audio: a **JSON object** field next to its Media field.
 4. **Install it in a space**: the app's page → **Install to space**. On the configuration screen, pick the content types and paste a key, then click **Install**. Or install first and then click **Connect VocalStack** and pick the VocalStack workspace on the consent screen: the function redeems the one-click code, so it needs the app installed. Saving checks the key through the function (**Check connection** does it again) and shows the workspace the key belongs to.
 
@@ -38,7 +38,8 @@ Tests: `npm test` (unit), and `npm run e2e`, which runs the built app and functi
   - the Transcript field's value:
     - `transcript`: text you can edit; paragraphs break on a speaker change or a pause.
     - `sentences`: `[{ start, end, speaker, text }]` in seconds.
-    - `status`, `language`, `error`, `transcriptionId` and `transcribedAt`. A value saved before 0.3.0 may also carry a `recordingId`; the app no longer reads it, and drops it the next time the entry is transcribed.
+    - `status`, `language`, `error`, `transcriptionId` and `transcribedAt`.
+    - `metadata` and `tags`: the transcription's metadata and tag names as VocalStack held them after the app last sent them, and `detailsSent` (`{ hash, tags }`, what the app sent, so it sends again only when the entry changed). See [Metadata and tags](#metadata-and-tags). A value saved before 0.3.0 may also carry a `recordingId`; the app no longer reads it, and drops it the next time the entry is transcribed.
 
     ```json
     {
@@ -56,7 +57,19 @@ Tests: `npm test` (unit), and `npm run e2e`, which runs the built app and functi
     ```
 
     The field is an ordinary JSON field: it is saved with the entry's draft, published with the entry, and read like any other field (`fields.transcript` in the Content Delivery API, `transcript` as JSON in GraphQL).
-- **The app configuration screen**, where an admin connects a VocalStack workspace, sets the spoken language and picks the content types.
+- **The app configuration screen**, where an admin connects a VocalStack workspace, sets the spoken language, picks the content types and maps their fields to VocalStack metadata and tags.
+
+## Metadata and tags
+
+Each transcription carries the entry's metadata and tags in VocalStack, so it can be found, filtered and listed there by them (the VocalStack dashboard, `GET /v1/transcriptions?metadata[key]=value&tag=…`). Under each content type on the configuration screen, **Metadata and tags** sets where they come from:
+
+- **The eight VocalStack fields**: External id, External URL, Recorded at, Location, Event, Description, Episode, License, each from an entry field or none. **External id** is the entry's id by default (pick **None** to send none, or a field such as a slug). VocalStack keeps one transcription per external id in a workspace: when an entry is transcribed again its external id moves to the new transcription; when another transcription already has it, the field says so and nothing is sent until it changes.
+- **Custom fields**: a VocalStack key (letters, digits and `_`, starting with a letter) and the entry field it comes from. A key the workspace has no field for yet makes one, typed by its value.
+- **Tags**: a Short text field (comma separated) or a list of Short texts, and/or the entry's own Contentful tags (by name). A tag the workspace does not have yet is made.
+
+Text, numbers, booleans, dates, lists of text and Rich Text (as plain text) are sent; a Location goes as `lat,lon`; links to entries and assets are not sent. Episode must be a number.
+
+They are sent with the transcription when it is made, and again, from the field editor or the sidebar, a moment after the entry changes (a field edit, a save, a tag change) whenever what the mapping gives differs from what was sent: changed keys, `null` for a mapped field emptied, new tags added, and tags the app sent before that the entry dropped taken off. Tags added in VocalStack itself are left alone. The field editor and the sidebar show the metadata and tags as VocalStack holds them, below the transcript.
 
 **Which workspace.** A VocalStack API key belongs to one workspace: every transcription from the space lands there and uses its credit. Once connected, the configuration screen shows **Workspace**, its name and its mark as the VocalStack dashboard draws it (its own icon; a person for the personal workspace; else its initials on its colour). The name and icon are read again from `GET /v1/me`, through the function, when the screen opens and on **Check connection**, so a rename or a new icon shows up, and a pasted key shows its workspace too once saved. Against a VocalStack API older than workspaces the screen reads "Connected to VocalStack as …" as before.
 
@@ -73,7 +86,7 @@ Installation parameters, set on the configuration screen:
 | `apiKey` | none | Secret. A `vs_key_…` key with Read and Write, pasted or made by **Connect VocalStack**. Read only by the function. |
 | `workspace` | none | `{ id, name, personal }`: the workspace the key belongs to, as VocalStack answered when the key was made or last checked. Not secret. `account` holds its name (or, from an older API, the name it gave), and `connected` says a key is saved. |
 | `spokenLanguage` | auto-detect | A Whisper language code (`en`, `ro`, …). |
-| `contentTypes` | none | Which content types get the app: `{ [contentTypeId]: { transcriptField, audioField? } }`. `transcriptField` is a JSON Object field; it defaults to one called Transcript. |
+| `contentTypes` | none | Which content types get the app: `{ [contentTypeId]: { transcriptField, audioField?, metadata?, externalIdFromEntry?, tagsField?, entryTags? } }`. `transcriptField` is a JSON Object field; it defaults to one called Transcript. `metadata` maps a VocalStack metadata key (`externalId`, `recordedAt`, …, or `custom.<key>`) to the entry field it comes from; `externalIdFromEntry: false` sends no entry id; `tagsField` and `entryTags` say where tags come from. |
 | `apiURL` / `dashboardURL` | `https://api.vocalstack.com` / `https://app.vocalstack.com` | Under **Advanced**. Another API host must also be in the function's `allowNetworks`. |
 
 Instance parameter of the Transcript field (Content model → the field → **Appearance**):

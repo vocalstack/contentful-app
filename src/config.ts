@@ -21,3 +21,24 @@ export function buildTargetState(selected: Record<string, ContentTypeSetting>): 
   }
   return { EditorInterface }
 }
+
+/** Fields whose value can be a metadata value: text, numbers, dates, booleans, Rich Text, a Location, a list of text. */
+export const isMetaSourceField = (f: FieldDef) =>
+  ['Boolean', 'Date', 'Integer', 'Location', 'Number', 'RichText', 'Symbol', 'Text'].includes(f.type) || (f.type === 'Array' && f.items?.type === 'Symbol')
+
+/** Fields that can hold tag names: a Short text (comma separated) or a list of them. */
+export const isTagSourceField = (f: FieldDef) => f.type === 'Symbol' || (f.type === 'Array' && f.items?.type === 'Symbol')
+
+/**
+ * A content type's setting as saved: the transcript and audio fields, and only the
+ * metadata mapping that says something (empty rows and the default external id left out).
+ */
+export function cleanSetting(c: ContentTypeSetting): ContentTypeSetting {
+  const out = (c.audioField ? { audioField: c.audioField, transcriptField: c.transcriptField } : { transcriptField: c.transcriptField }) as ContentTypeSetting
+  const metadata = Object.fromEntries(Object.entries(c.metadata ?? {}).filter(([k, v]) => k && v && (!k.startsWith('custom.') || /^custom\.[A-Za-z][A-Za-z0-9_]{0,39}$/.test(k))))
+  if (Object.keys(metadata).length) out.metadata = metadata
+  if (c.externalIdFromEntry === false && !metadata.externalId) out.externalIdFromEntry = false
+  if (c.tagsField) out.tagsField = c.tagsField
+  if (c.entryTags) out.entryTags = true
+  return out
+}

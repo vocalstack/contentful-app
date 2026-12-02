@@ -177,6 +177,13 @@ await step('entry field: done, real transcript saved in the JSON value', async (
   // The field shows the saved text.
   await field.getByText(v.transcript.split('\n\n')[0].slice(0, 40), { exact: false }).waitFor()
   firstTranscript = v.transcript
+  // The entry's id went to VocalStack as the transcription's external id, and the field shows it.
+  const sent = await until('the metadata sent', async () => {
+    const x = await transcriptValue()
+    return x?.metadata?.externalId && x
+  })
+  assert(sent.metadata.externalId === 'entry-042' && sent.detailsSent?.hash, `metadata: ${JSON.stringify(sent.metadata)}`)
+  await field.getByText('External id').waitFor()
   await shot('05-entry-done')
   return `(${v.language}, ${v.sentences.length} sentences) ${v.transcript}`
 })
@@ -197,6 +204,8 @@ await step('stop: a second run, started in the sidebar, stopped in the field', a
     const x = await transcriptValue()
     return x?.status === 'processing' && x.transcriptionId !== firstTranscription && x
   })
+  // Transcribed again: the entry's external id moved to the new transcription.
+  assert(running.metadata?.externalId === 'entry-042', `the second run's metadata: ${JSON.stringify(running.metadata)}`)
   // While it runs, the earlier transcript stays in the field's value.
   assert(running.transcript === firstTranscript, 'the earlier transcript was replaced while the job runs')
   await field.getByRole('button', { name: 'Stop' }).click()

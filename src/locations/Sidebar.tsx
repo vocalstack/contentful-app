@@ -5,6 +5,7 @@ import { useAutoResizer, useSDK } from '@contentful/react-apps-toolkit'
 
 import type { AppInstallationParameters } from '../types.js'
 
+import { Details } from '../components/Details.js'
 import { TranscribeControls } from '../components/TranscribeControls.js'
 import { useTranscription } from '../components/useTranscription.js'
 
@@ -37,6 +38,7 @@ const Sidebar = () => {
           The transcript is in {name ?? setting.transcriptField}, in {sdk.locales.names[sdk.locales.default] ?? sdk.locales.default}.
         </Text>
       )}
+      <Details state={state} />
     </>
   )
 }

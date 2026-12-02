@@ -1,9 +1,10 @@
 import type { JobProgress, SavedSentence, TranscriptSentence, VocalStackFieldData } from './types.js'
 
-import type { CompactTranscript } from './actions.js'
+import type { CompactTranscript, DetailsResult } from './actions.js'
 
 import { VocalStackAPIError } from './api.js'
 import { type Backend, ActionCallError } from './backend.js'
+import { type EntryDetails, detailsHash, tagsToRemove } from './metadata.js'
 import { transcriptText } from './text.js'
 
 /** The Transcript field, in one locale: what the Field and Sidebar locations read and write. */
@@ -71,12 +72,53 @@ async function settle(target: FieldTarget, transcriptionId: string, kind: 'done'
   return { data, kind }
 }
 
-/** Start transcribing the audio at `url`, and mark the field as processing. */
-export async function startTranscription(backend: Backend, target: FieldTarget, call: { idempotencyKey: string; name: string; url: string }): Promise<VocalStackFieldData> {
-  const tx = await backend.transcribe(call)
-  const data = startedState(target.get(), tx.transcriptionId)
+/** The field after VocalStack took the entry's metadata and tags: what it holds now, and what was sent. */
+export const sentState = (prev: undefined | VocalStackFieldData, details: EntryDetails, result: DetailsResult): VocalStackFieldData => ({
+  ...prev,
+  detailsSent: { hash: detailsHash(details), tags: details.tags },
+  metadata: result.metadata,
+  tags: result.tags,
+})
+
+/**
+ * Start transcribing the audio at `url`, with the entry's metadata and tags, and mark the
+ * field as processing. A transcription made before keeps its tags; the entry's external
+ * id moves to the new one.
+ */
+export async function startTranscription(
+  backend: Backend,
+  target: FieldTarget,
+  call: { details?: EntryDetails; idempotencyKey: string; name: string; url: string },
+): Promise<VocalStackFieldData> {
+  const prev = target.get()
+  const { details, ...rest } = call
+  const tx = await backend.transcribe({ ...rest, ...(details ? { details } : {}), ...(prev?.transcriptionId ? { replaces: prev.transcriptionId } : {}) })
+  let data = startedState(prev, tx.transcriptionId)
+  // A new transcription: what the earlier one was sent says nothing about it.
+  data = { ...data, detailsSent: null, metadata: null, tags: null }
+  if (details && tx.metadata && tx.tags) data = sentState(data, details, { metadata: tx.metadata, tags: tx.tags })
   await target.set(data)
   return data
+}
+
+/** Whether the entry's metadata and tags differ from what was last sent for this transcription. */
+export const detailsChanged = (data: undefined | VocalStackFieldData, details: EntryDetails) => data?.detailsSent?.hash !== detailsHash(details)
+
+/**
+ * Send VocalStack the entry's metadata and tags when they changed since the last send:
+ * changed keys (`null` for emptied ones), new tags on, and tags the app sent before that
+ * the entry dropped off. Answers whether it sent anything.
+ */
+export async function syncDetails(backend: Backend, target: FieldTarget, details: EntryDetails): Promise<boolean> {
+  const current = target.get()
+  const transcriptionId = current?.transcriptionId
+  if (!transcriptionId || !detailsChanged(current, details)) return false
+  const result = await backend.details(transcriptionId, { ...details, removeTags: tagsToRemove(current?.detailsSent?.tags, details.tags) })
+  const now = target.get()
+  // Transcribed again meanwhile: the new transcription gets its own send.
+  if (now?.transcriptionId !== transcriptionId) return false
+  await target.set(sentState(now, details, result))
+  return true
 }
 
 /**

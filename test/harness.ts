@@ -21,7 +21,35 @@ export const job = (patch: Partial<Job> = {}): Job => ({ progress: { pct: 0 }, s
 
 /** VocalStack, as the fetch under the App Function's SDK client sees it. */
 export function mockVocalStack() {
-  const state: { job: Job; jobStatus: number; stopStatus: number; workspace?: unknown } = { job: job(), jobStatus: 200, stopStatus: 200 }
+  const state: {
+    createConflicts: number
+    job: Job
+    jobStatus: number
+    metadata: Record<string, unknown>
+    stopStatus: number
+    tagged: Record<string, string[]>
+    tags: { color: string; createdAt: string; id: string; name: string }[]
+    updateStatus: number
+    workspace?: unknown
+  } = { createConflicts: 0, job: job(), jobStatus: 200, metadata: {}, stopStatus: 200, tagged: {}, tags: [], updateStatus: 200 }
+  /** The transcription as the API answers it: its metadata and the tags on it. */
+  const tx = (id = 'tx_1') => ({
+    id,
+    job: state.job,
+    metadata: state.metadata,
+    name: 'Episode 1',
+    tags: state.tags.filter((t) => state.tagged[t.id]?.includes(id)).map(({ color, id: tagId, name }) => ({ color, id: tagId, name })),
+  })
+  const merge = (patch: Record<string, unknown>) => {
+    for (const [k, v] of Object.entries(patch)) {
+      if (k === 'custom') {
+        const custom = { ...((state.metadata.custom as Record<string, unknown>) ?? {}) }
+        for (const [ck, cv] of Object.entries(v as Record<string, unknown>)) cv === null ? delete custom[ck] : (custom[ck] = cv)
+        state.metadata.custom = custom
+      } else if (v === null) delete state.metadata[k]
+      else state.metadata[k] = v
+    }
+  }
   const calls: { body?: string; headers: Record<string, string>; method: string; path: string }[] = []
   /** VocalStack's error body (`ApiErrorBody` in the contract). */
   const refusal = (status: number, code: string, message: string) => reply(status, { code, data: { retryable: false }, defined: true, message, requestId: 'req_1', status })
@@ -33,7 +61,37 @@ export function mockVocalStack() {
     const route = `${method} ${url.pathname}`
     if (route === 'POST /v1/connect/token') return reply(200, { access_token: 'vs_key_new', account: { name: 'Acme' }, token_type: 'api_key', ...(state.workspace ? { workspace: state.workspace } : {}) })
     if (route === 'GET /v1/me') return reply(200, { principal: { name: 'Acme' }, ...(state.workspace ? { workspace: state.workspace } : {}) })
-    if (route === 'POST /v1/transcriptions') return reply(201, { id: 'tx_1', job: state.job, name: 'Episode 1' })
+    if (route === 'POST /v1/transcriptions') {
+      if (state.createConflicts > 0) {
+        state.createConflicts--
+        return refusal(409, 'conflict', 'externalId is taken')
+      }
+      const sent = typeof init.body === 'string' ? JSON.parse(init.body) : {}
+      state.metadata = {}
+      merge(sent.metadata ?? {})
+      return reply(201, tx())
+    }
+    if (route === 'GET /v1/transcriptions/tx_1') return reply(200, tx())
+    if (route === 'PATCH /v1/transcriptions/tx_1' || route === 'PATCH /v1/transcriptions/tx_0') {
+      if (state.updateStatus !== 200) return refusal(state.updateStatus, 'conflict', 'externalId is taken')
+      if (url.pathname.endsWith('tx_1')) merge(JSON.parse(String(init.body)).metadata ?? {})
+      return reply(200, tx())
+    }
+    if (route === 'GET /v1/tags') return reply(200, { tags: state.tags })
+    if (route === 'POST /v1/tags') {
+      const tag = { color: 'teal', createdAt: '2026-12-02T00:00:00Z', id: `tag_${state.tags.length + 1}`, name: JSON.parse(String(init.body)).name }
+      state.tags.push(tag)
+      return reply(201, tag)
+    }
+    const tagRoute = /^POST \/v1\/tags\/([^/]+)\/transcriptions$/.exec(route)
+    if (tagRoute) {
+      const change = JSON.parse(String(init.body)) as { add: string[]; remove: string[] }
+      const on = new Set(state.tagged[tagRoute[1]] ?? [])
+      change.add.forEach((id) => on.add(id))
+      change.remove.forEach((id) => on.delete(id))
+      state.tagged[tagRoute[1]] = [...on]
+      return reply(200, state.tags.find((t) => t.id === tagRoute[1]))
+    }
     if (route === 'GET /v1/transcriptions/tx_1/job') return state.jobStatus === 200 ? reply(200, state.job) : refusal(state.jobStatus, 'not_found', 'transcription not found')
     if (route === 'GET /v1/transcriptions/tx_1/transcript') return reply(200, transcript)
     if (route === 'POST /v1/transcriptions/tx_1/stop') return state.stopStatus === 200 ? reply(200, {}) : refusal(409, 'invalid_state', 'Over.')

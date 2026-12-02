@@ -2,7 +2,8 @@
 // operations the app's function and the spec call, answering in the shapes of the API
 // contract (https://api.vocalstack.com/v1/openapi.json: `Transcription`,
 // `TranscriptionJob`, `TranscriptSnapshot`, `ApiErrorBody`, `GET /v1/me`). It hears
-// nothing: every upload gets the same transcript. A job moves one step each time its
+// nothing: every upload gets the same transcript. Metadata and tags are kept as the API
+// keeps them (a partial merge, null clears, a taken externalId is 409). A job moves one step each time its
 // job is read: queued, then transcribing with rising progress and the sentences so far,
 // then done. Node built-ins only.
 //
@@ -45,10 +46,38 @@ const KEY_ID = '9a4b2c1d-7e6f-4a3b-8c2d-1e0f9a8b7c6d'
 
 /** id → { createdAt, job reads so far, name, source, stoppedAt } */
 const transcriptions = new Map()
+/** id → { color, createdAt, id, name, on: Set of transcription ids } */
+const tags = new Map()
+
 /** Idempotency-Key → the transcription it made. */
 const idempotent = new Map()
 
 const now = () => new Date().toISOString()
+
+const SYSTEM = ['recordedAt', 'location', 'event', 'description', 'externalId', 'externalUrl', 'episode', 'license']
+
+/** A metadata change on `into`, as PATCH /v1/transcriptions/{id} makes it: only the keys given, null or empty clears. */
+function mergeMetadata(into, patch, self) {
+  if (patch === undefined || patch === null) return into
+  if (typeof patch !== 'object' || Array.isArray(patch)) throw new Refused(400, 'invalid_options', 'metadata must be an object')
+  const out = { ...into, custom: { ...(into.custom ?? {}) } }
+  for (const [k, v] of Object.entries(patch)) {
+    if (k === 'custom') {
+      for (const [ck, cv] of Object.entries(v ?? {})) cv === null || cv === '' ? delete out.custom[ck] : (out.custom[ck] = cv)
+    } else if (!SYSTEM.includes(k)) throw new Refused(400, 'invalid_options', `unknown metadata field ${k}`)
+    else if (v === null || v === '') delete out[k]
+    else if (k === 'episode' && typeof v !== 'number') throw new Refused(400, 'invalid_options', 'episode must be a number')
+    else out[k] = v
+  }
+  if (out.externalId && [...transcriptions].some(([id, t]) => id !== self && t.metadata?.externalId === out.externalId)) throw new Refused(409, 'conflict', 'another transcription of this workspace has this externalId')
+  if (!Object.keys(out.custom).length) delete out.custom
+  return out
+}
+
+const readJSON = async (req) => {
+  const raw = (await body(req)).toString()
+  return raw ? JSON.parse(raw) : {}
+}
 
 function words(text, start, end) {
   const list = text.split(' ')
@@ -94,7 +123,8 @@ function transcriptionOf(id) {
     source: { kind: 'mic' },
     startedAt: job.startedAt,
     state: job.state === 'done' ? 'finalized' : job.state === 'stopped' ? 'ended' : 'processing',
-    tags: [],
+    metadata: t.metadata,
+    tags: [...tags.values()].filter((g) => g.on.has(id)).map(({ color, id: tagId, name }) => ({ color, id: tagId, name })),
     updatedAt: now(),
   }
 }
@@ -156,7 +186,8 @@ async function create(req) {
   const id = randomUUID()
   const origin = /^VocalStack-Contentful\//.test(req.headers['user-agent'] ?? '') ? 'contentful' : 'api'
   const spokenLanguage = options.settings?.spokenLanguage
-  transcriptions.set(id, { code: id.slice(0, 8), createdAt: now(), name: options.name || source.name, origin, reads: 0, settings: spokenLanguage ? { spokenLanguage } : {}, source })
+  const metadata = mergeMetadata({}, options.metadata, id)
+  transcriptions.set(id, { metadata, code: id.slice(0, 8), createdAt: now(), name: options.name || source.name, origin, reads: 0, settings: spokenLanguage ? { spokenLanguage } : {}, source })
   if (key) idempotent.set(key, id)
   return { status: 201, value: transcriptionOf(id) }
 }
@@ -173,6 +204,42 @@ async function route(req, url) {
     return { value: { apiKeyId: KEY_ID, displayName: WORKSPACE.name, principalId: PRINCIPAL, principals: [PRINCIPAL], reach: 'account', scopes: ['read', 'write'], staff: false, userId: null, workspace: WORKSPACE } }
   }
   if (req.method === 'POST' && path === '/v1/transcriptions') return create(req)
+
+  if (path === '/v1/tags' && req.method === 'GET') return { value: { tags: [...tags.values()].map(({ on, ...t }) => t) } }
+  if (path === '/v1/tags' && req.method === 'POST') {
+    const { name } = await readJSON(req)
+    if (typeof name !== 'string' || !name.trim() || name.length > 40) throw new Refused(400, 'invalid_options', 'name must be 1 to 40 characters')
+    if ([...tags.values()].some((t) => t.name.toLowerCase() === name.trim().toLowerCase())) throw new Refused(409, 'conflict', 'a tag with this name exists')
+    const tag = { color: 'teal', createdAt: now(), id: randomUUID(), name: name.trim(), on: new Set() }
+    tags.set(tag.id, tag)
+    const { on, ...out } = tag
+    return { status: 201, value: out }
+  }
+  const tagging = /^\/v1\/tags\/([^/]+)\/transcriptions$/.exec(path)
+  if (tagging && req.method === 'POST') {
+    const tag = tags.get(decodeURIComponent(tagging[1]))
+    if (!tag) throw new Refused(404, 'not_found', 'tag not found')
+    const { add = [], remove = [] } = await readJSON(req)
+    if ([...add, ...remove].some((id) => !transcriptions.has(id))) throw new Refused(404, 'not_found', 'transcription not found')
+    add.forEach((id) => tag.on.add(id))
+    remove.forEach((id) => tag.on.delete(id))
+    const { on, ...out } = tag
+    return { value: out }
+  }
+
+  const one = /^\/v1\/transcriptions\/([^/]+)$/.exec(path)
+  if (one) {
+    const id = decodeURIComponent(one[1])
+    const t = transcriptions.get(id)
+    if (!t) throw new Refused(404, 'not_found', 'transcription not found')
+    if (req.method === 'GET') return { value: transcriptionOf(id) }
+    if (req.method === 'PATCH') {
+      const patch = await readJSON(req)
+      t.metadata = mergeMetadata(t.metadata, patch.metadata, id)
+      if (typeof patch.name === 'string') t.name = patch.name
+      return { value: transcriptionOf(id) }
+    }
+  }
 
   const m = /^\/v1\/transcriptions\/([^/]+)\/(job|stop|transcript)$/.exec(path)
   if (!m) throw new Refused(404, 'not_found', `no such operation: ${req.method} ${path}`)

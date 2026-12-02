@@ -29,7 +29,8 @@ import { appActionBackend } from '../backend.js'
 import { Logo } from '../components/Brand.js'
 import { WorkspaceMark } from '../components/WorkspaceMark.js'
 import { type ConnectResult, type PendingConnect, beginConnect, callbackURL, CONNECT_MESSAGE, finishConnect, readCallback } from '../connect.js'
-import { buildTargetState, defaultTranscriptField } from '../config.js'
+import { MetadataMapping } from '../components/MetadataMapping.js'
+import { buildTargetState, cleanSetting, defaultTranscriptField } from '../config.js'
 import { type Workspace, withChecked, withConnection, withoutConnection, workspaceIconSrc } from '../workspace.js'
 
 const KEYS_URL = 'https://app.vocalstack.com/developers/keys'
@@ -85,7 +86,7 @@ const ConfigScreen = () => {
       for (const ct of types) {
         const configured = saved?.contentTypes?.[ct.sys.id]
         const transcriptField = configured?.transcriptField ?? defaultTranscriptField(ct.fields as FieldDef[])
-        if (transcriptField) initial[ct.sys.id] = { audioField: configured?.audioField, enabled: Boolean(configured), transcriptField }
+        if (transcriptField) initial[ct.sys.id] = { ...configured, enabled: Boolean(configured), transcriptField }
       }
       setChoices(initial)
       await sdk.app.setReady()
@@ -100,7 +101,7 @@ const ConfigScreen = () => {
   const onConfigure = useCallback(async () => {
     const selected: Record<string, ContentTypeSetting> = {}
     for (const [id, c] of Object.entries(choices)) {
-      if (c.enabled && c.transcriptField) selected[id] = c.audioField ? { audioField: c.audioField, transcriptField: c.transcriptField } : { transcriptField: c.transcriptField }
+      if (c.enabled && c.transcriptField) selected[id] = cleanSetting(c)
     }
     // An unchanged key goes back as Contentful redacted it; a new one replaces it.
     const parameters: AppInstallationParameters = {
@@ -421,6 +422,7 @@ const ConfigScreen = () => {
                             </FormControl>
                           </Flex>
                         )}
+                        {c.enabled && <MetadataMapping fields={fields} onChange={(patch) => setChoice(ct.sys.id, patch)} setting={c} />}
                       </Box>
                     )
                   })}

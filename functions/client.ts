@@ -9,12 +9,17 @@
 import { VocalStack, VocalStackError } from '@vocalstack/js-sdk'
 
 import { type Job, type Transcript, type Transcription, DEFAULT_API_URL, VocalStackAPIError } from '../src/api.js'
+import type { MetadataPatch } from '../src/metadata.js'
+
 import { VERSION } from '../src/version.js'
 
 /** Lets VocalStack record transcriptions made here as origin `contentful`. */
 export const USER_AGENT = `VocalStack-Contentful/${VERSION}`
 
-type CreateOptions = { idempotencyKey: string; name: string; spokenLanguage?: string }
+type CreateOptions = { idempotencyKey: string; metadata?: MetadataPatch; name: string; spokenLanguage?: string }
+
+/** A tag as VocalStack lists it. */
+export type TagRef = { id: string; name: string }
 
 /** The answer of `POST /v1/connect/token`, as far as the app reads it. */
 export type ConnectToken = { access_token?: string; account?: { name?: string }; workspace?: unknown }
@@ -31,6 +36,8 @@ const client = (baseURL: string, apiKey?: string) =>
       return fetch(input, { ...init, headers })
     },
   })
+
+const withMetadata = (opts: CreateOptions) => (opts.metadata && Object.keys(opts.metadata).length ? { metadata: opts.metadata } : {})
 
 /** The SDK's "could not reach the API": the error fetch itself threw, for the function's own message. */
 const unreachable = (err: VocalStackError) => (err.cause instanceof Error ? err.cause : err)
@@ -67,14 +74,35 @@ export class VocalStackAPI {
 
   transcribeURL(url: string, opts: CreateOptions) {
     return call<Transcription>(() =>
-      this.sdk.transcriptions.create({ name: opts.name, settings: createSettings(opts), url } as never, { idempotencyKey: opts.idempotencyKey }),
+      this.sdk.transcriptions.create({ ...withMetadata(opts), name: opts.name, settings: createSettings(opts), url } as never, { idempotencyKey: opts.idempotencyKey }),
     )
   }
 
   transcribeFile(file: Blob, fileName: string, opts: CreateOptions) {
     return call<Transcription>(() =>
-      this.sdk.transcriptions.create({ file, fileName, name: opts.name, settings: createSettings(opts) } as never, { idempotencyKey: opts.idempotencyKey }),
+      this.sdk.transcriptions.create({ ...withMetadata(opts), file, fileName, name: opts.name, settings: createSettings(opts) } as never, { idempotencyKey: opts.idempotencyKey }),
     )
+  }
+
+  get(transcriptionId: string) {
+    return call<Transcription>(() => this.sdk.transcriptions.get(transcriptionId))
+  }
+
+  /** Change only the metadata keys given; `null` clears one. */
+  updateMetadata(transcriptionId: string, metadata: MetadataPatch) {
+    return call<Transcription>(() => this.sdk.transcriptions.update(transcriptionId, { metadata } as never))
+  }
+
+  tags() {
+    return call<TagRef[]>(() => this.sdk.tags.list())
+  }
+
+  createTag(name: string) {
+    return call<TagRef>(() => this.sdk.tags.create({ name }))
+  }
+
+  tagTranscription(tagId: string, change: { add?: string[]; remove?: string[] }) {
+    return call<TagRef>(() => this.sdk.tags.tagTranscriptions(tagId, { add: change.add ?? [], remove: change.remove ?? [] }))
   }
 
   job(transcriptionId: string) {
