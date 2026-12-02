@@ -26,7 +26,7 @@ describe('startTranscription', () => {
     expect(sent.path).toBe('/v1/transcriptions')
     expect(sent.headers.authorization).toBe('Bearer vs_key_secret')
     expect(sent.headers['idempotency-key']).toBe('contentful:space1:entry1:k')
-    expect(JSON.parse(sent.body!)).toEqual({ name: 'Episode 1', settings: { spokenLanguage: 'en' }, url: 'https://assets.ctfassets.net/a/b/c/ep.mp3' })
+    expect(JSON.parse(sent.body!)).toEqual({ name: 'Episode 1', settings: { summary: true, title: true, summaryTranslations: true, spokenLanguage: 'en' }, url: 'https://assets.ctfassets.net/a/b/c/ep.mp3' })
     expect(f.value()).toMatchObject({ error: null, status: 'processing', transcript: 'Old.', transcriptionId: 'tx_1' })
   })
 

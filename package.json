@@ -1,6 +1,6 @@
 {
   "name": "@vocalstack/contentful",
-  "version": "0.4.0-beta.1",
+  "version": "0.4.0-beta.2",
   "private": true,
   "description": "VocalStack for Contentful: a Transcribe button on every entry with audio, its VocalStack calls in an App Function.",
   "license": "MIT",

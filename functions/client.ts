@@ -52,6 +52,8 @@ const call = async <T>(run: () => Promise<unknown>): Promise<T> => {
   }
 }
 
+const createSettings = (opts: CreateOptions) => ({ summary: true, title: true, summaryTranslations: true, ...(opts.spokenLanguage ? { spokenLanguage: opts.spokenLanguage } : {}) })
+
 export class VocalStackAPI {
   readonly sdk: VocalStack
 
@@ -65,13 +67,13 @@ export class VocalStackAPI {
 
   transcribeURL(url: string, opts: CreateOptions) {
     return call<Transcription>(() =>
-      this.sdk.transcriptions.create({ name: opts.name, settings: opts.spokenLanguage ? { spokenLanguage: opts.spokenLanguage } : undefined, url } as never, { idempotencyKey: opts.idempotencyKey }),
+      this.sdk.transcriptions.create({ name: opts.name, settings: createSettings(opts), url } as never, { idempotencyKey: opts.idempotencyKey }),
     )
   }
 
   transcribeFile(file: Blob, fileName: string, opts: CreateOptions) {
     return call<Transcription>(() =>
-      this.sdk.transcriptions.create({ file, fileName, name: opts.name, settings: opts.spokenLanguage ? { spokenLanguage: opts.spokenLanguage } : undefined } as never, { idempotencyKey: opts.idempotencyKey }),
+      this.sdk.transcriptions.create({ file, fileName, name: opts.name, settings: createSettings(opts) } as never, { idempotencyKey: opts.idempotencyKey }),
     )
   }
 

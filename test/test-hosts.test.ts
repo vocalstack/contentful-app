@@ -33,6 +33,6 @@ describe('test asset hosts (e2e only)', () => {
     const form = calls[1].body as FormData
     expect(form).toBeInstanceOf(FormData)
     expect((form.get('file') as File).name).toBe('episode-042.mp3')
-    expect(JSON.parse(String(form.get('options')))).toEqual({ name: 'Episode 42' })
+    expect(JSON.parse(String(form.get('options')))).toEqual({ name: 'Episode 42', settings: { summary: true, title: true, summaryTranslations: true } })
   })
 })
